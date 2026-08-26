@@ -24,10 +24,11 @@ reach an SD card over SPI. This component fills that gap using ESP-IDF's
 | Chip | Tested |
 |---|---|
 | ESP32-C6 | ✅ working |
-| ESP32-C3 | untested, should work |
-| ESP32-H2 | untested, should work |
-| ESP32-S2 | untested, should work |
-| ESP32 / ESP32-S3 | untested (SDMMC is faster on these — consider the other component) |
+| ESP32-C3 | compiles in CI, untested on hardware |
+| ESP32-H2 | untested |
+| ESP32-S2 | untested |
+| ESP32-S3 | compiles in CI, untested on hardware (SDMMC is faster on this chip — consider the SDMMC component instead) |
+| ESP32 | untested (SDMMC is faster — consider the SDMMC component instead) |
 
 Reports from other chips welcome.
 
@@ -38,6 +39,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/vinodhalaharvi/esphome-sd-spi
+      ref: v0.1.1          # omit to track main
     components: [sd_spi_card]
 
 esp32:
@@ -180,6 +182,8 @@ CS         ---->  GPIO21
 | `ESP_FAIL` on mount | Card is not FAT-formatted. Format as FAT32, or set `format_if_mount_failed: true`. |
 | Mounts, but writes dropped | Queue full — the card cannot keep up. Raise `queue_depth` or write less often. |
 | Flaky after mounting | Lower `frequency_khz` to 4000. |
+| Total space far smaller than the card | Multi-partition card — the sensors report the mounted FAT volume, not the physical card. `dump_config` prints the real card size separately. Common with SBC boot cards, where FAT is just the small boot partition. |
+| `nan` in your CSV output | An ESPHome sensor with no state yet reads as NaN. Guard with `std::isnan()` before formatting — see `example.yaml`. |
 
 Cards over 32 GB may need exFAT, which needs additional sdkconfig options.
 FAT32 is the reliable choice.

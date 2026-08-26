@@ -39,7 +39,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/vinodhalaharvi/esphome-sd-spi
-      ref: v0.1.0          # omit to track main
+      ref: v0.1.1          # omit to track main
     components: [sd_spi_card]
 
 logger:
