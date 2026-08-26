@@ -19,6 +19,13 @@ static const char *const TAG = "sd_spi_card";
 void SDSPICard::setup() {
   ESP_LOGCONFIG(TAG, "Setting up SD card over SPI...");
 
+  this->mutex_ = xSemaphoreCreateMutex();
+  if (this->mutex_ == nullptr) {
+    ESP_LOGE(TAG, "Failed to allocate mutex");
+    this->mark_failed();
+    return;
+  }
+
   this->queue_ = xQueueCreate(this->queue_depth_, sizeof(SDWriteRequest));
   if (this->queue_ == nullptr) {
     ESP_LOGE(TAG, "Failed to allocate write queue");
@@ -64,6 +71,7 @@ void SDSPICard::dump_config() {
   ESP_LOGCONFIG(TAG, "  Mount point: %s", this->mount_point_.c_str());
   ESP_LOGCONFIG(TAG, "  Frequency: %u kHz", this->frequency_khz_);
   ESP_LOGCONFIG(TAG, "  Queue depth: %u", this->queue_depth_);
+  ESP_LOGCONFIG(TAG, "  SPI host: SPI%d_HOST", (int) this->spi_host_ + 1);
   ESP_LOGCONFIG(TAG, "  Mounted: %s", YESNO(this->mounted_));
 
   if (this->mounted_ && this->card_ != nullptr) {
@@ -171,6 +179,17 @@ bool SDSPICard::enqueue_(const std::string &path, const std::string &data, Write
 // ---------------------------------------------------------------------------
 // Writer task
 // ---------------------------------------------------------------------------
+bool SDSPICard::lock_(uint32_t timeout_ms) {
+  if (this->mutex_ == nullptr)
+    return false;
+  return xSemaphoreTake(this->mutex_, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+}
+
+void SDSPICard::unlock_() {
+  if (this->mutex_ != nullptr)
+    xSemaphoreGive(this->mutex_);
+}
+
 void SDSPICard::writer_task_trampoline(void *param) {
   static_cast<SDSPICard *>(param)->service_queue_();
 }
@@ -179,7 +198,15 @@ void SDSPICard::service_queue_() {
   SDWriteRequest req;
   for (;;) {
     if (xQueueReceive(this->queue_, &req, portMAX_DELAY) == pdTRUE) {
+      // Generous timeout: this task is allowed to wait. Only the main loop
+      // must never block.
+      if (!this->lock_(5000)) {
+        ESP_LOGW(TAG, "Timed out waiting for card lock, dropping write");
+        this->dropped_++;
+        continue;
+      }
       this->handle_request_(req);
+      this->unlock_();
     }
   }
 }
@@ -225,10 +252,15 @@ std::string SDSPICard::full_path_(const std::string &path) const {
 size_t SDSPICard::file_size(const std::string &path) {
   if (!this->mounted_)
     return 0;
-  struct stat st;
-  if (stat(this->full_path_(path).c_str(), &st) != 0)
+  // Short timeout — this is usually called from a lambda on the main loop.
+  if (!this->lock_(1000)) {
+    ESP_LOGW(TAG, "file_size: card busy");
     return 0;
-  return (size_t) st.st_size;
+  }
+  struct stat st;
+  const bool ok = stat(this->full_path_(path).c_str(), &st) == 0;
+  this->unlock_();
+  return ok ? (size_t) st.st_size : 0;
 }
 
 void SDSPICard::update_space_() {
@@ -238,8 +270,17 @@ void SDSPICard::update_space_() {
   // esp_vfs_fat_info() takes the VFS mount point and hands back byte counts
   // directly. The earlier f_getfree() approach reached into FATFS internals
   // and had to guess the drive number, which failed on the C6.
+  // Zero timeout. This runs on the main loop; if the writer task holds the
+  // card we simply skip this update and try again in 60 seconds.
+  if (!this->lock_(0)) {
+    ESP_LOGV(TAG, "Space update skipped, card busy");
+    return;
+  }
+
   uint64_t total = 0, freeb = 0;
   esp_err_t err = esp_vfs_fat_info(this->mount_point_.c_str(), &total, &freeb);
+  this->unlock_();
+
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "esp_vfs_fat_info failed: %s", esp_err_to_name(err));
     return;
@@ -267,7 +308,14 @@ void SDSPICard::unmount() {
     }
   }
 
+  if (!this->lock_(5000)) {
+    ESP_LOGE(TAG, "Unmount: timed out waiting for card lock");
+    return;
+  }
+
   esp_err_t err = esp_vfs_fat_sdcard_unmount(this->mount_point_.c_str(), this->card_);
+  this->unlock_();
+
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Unmount failed: %s", esp_err_to_name(err));
     return;

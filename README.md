@@ -1,7 +1,12 @@
 # esphome-sd-spi
 
+[![CI](https://github.com/vinodhalaharvi/esphome-sd-spi/actions/workflows/ci.yaml/badge.svg)](https://github.com/vinodhalaharvi/esphome-sd-spi/actions/workflows/ci.yaml)
+
 SD card support over **SPI** for ESPHome — for the ESP32 variants that have no
 SDMMC host controller.
+
+**Requires ESPHome 2026.8.0 or later**, and the `esp-idf` framework (not
+`arduino`). Developed against 2026.8.1.
 
 ## Why this exists
 
@@ -32,7 +37,7 @@ Reports from other chips welcome.
 external_components:
   - source:
       type: git
-      url: https://github.com/YOURNAME/esphome-sd-spi
+      url: https://github.com/vinodhalaharvi/esphome-sd-spi
     components: [sd_spi_card]
 
 esp32:
@@ -78,6 +83,7 @@ sd_spi_card:
 | `max_files` | `5` | Concurrent open files |
 | `frequency_khz` | `10000` | Max 20000. Card *init* always runs at 400 kHz regardless. |
 | `queue_depth` | `16` | Pending writes before new ones are dropped |
+| `spi_host` | `SPI2_HOST` | `SPI2_HOST` or `SPI3_HOST`. SPI3 only exists on the ESP32, S2 and S3. Use this to avoid colliding with ESPHome's own `spi:` component. |
 | `total_space` / `used_space` / `free_space` | — | Optional sensors, updated every 60 s |
 
 ### Actions
@@ -133,8 +139,23 @@ continues. Everything else on the node keeps working and enqueues return
 Sharing a bus with other SPI devices is possible in IDF but adds locking
 requirements — deliberately out of scope for now. Open an issue if you need it.
 
-**`file_size()` is blocking.** It is the one API that touches the card from the
-calling context. Do not call it on a short interval.
+**Card access is mutex-protected, and the main loop never blocks on it.**
+ESP-IDF's SDMMC protocol layer does no locking of its own — the docs say so
+explicitly and expect the layer above to provide it. Every card access here
+takes a mutex, with deliberately different timeouts:
+
+| Caller | Timeout | On contention |
+|---|---|---|
+| `sd_writer` task | 5 s | Drops the write, increments the counter |
+| `file_size()` | 1 s | Returns 0 and logs a warning |
+| space sensors (main loop) | **0** | Skips silently, retries in 60 s |
+
+The zero timeout on the space sensors is the important one: they run in
+`loop()`, and blocking `loop()` on a slow card is exactly what the writer task
+exists to prevent.
+
+**`file_size()` still touches the card synchronously.** It is bounded by the
+1-second lock timeout, but do not call it on a short interval.
 
 ## Wiring
 
@@ -162,6 +183,31 @@ CS         ---->  GPIO21
 
 Cards over 32 GB may need exFAT, which needs additional sdkconfig options.
 FAT32 is the reliable choice.
+
+## Example
+
+[`example.yaml`](example.yaml) is a complete working datalogger: one CSV file
+per day, timestamped rows of chip temperature and WiFi RSSI, with buttons to
+write a test file and to unmount safely.
+
+```csv
+2026-08-26T13:40:01,33.10,-39
+2026-08-26T13:40:11,32.10,-37
+2026-08-26T13:40:21,32.10,-39
+```
+
+## Development
+
+`tests/` holds per-chip configs that exercise every option and every action.
+CI validates all three on each push and compiles the C6 build.
+
+```bash
+esphome config tests/test-c6.yaml
+esphome compile tests/test-c6.yaml
+```
+
+Pull requests welcome — especially test reports from chips marked untested
+above.
 
 ## Licence
 
