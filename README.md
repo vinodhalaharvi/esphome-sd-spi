@@ -15,9 +15,47 @@ ESPHome has no built-in SD card support. The main community component,
 built on the **SDMMC host peripheral**, which only the original ESP32 and the
 ESP32-S3 have.
 
-The **ESP32-C3, C6, H2 and S2 have no SDMMC controller at all** and can only
+The **ESP32-C3, C6, H2 and S2 have no SDMMC *host* peripheral** and can only
 reach an SD card over SPI. This component fills that gap using ESP-IDF's
 `sdspi_host` driver. It also works on the ESP32 and S3.
+
+Espressif's docs state this per chip:
+[C3](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/storage/sdmmc.html) ·
+[C6](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/api-reference/storage/sdmmc.html) ·
+[H2](https://docs.espressif.com/projects/esp-idf/en/stable/esp32h2/api-reference/storage/sdmmc.html) ·
+[S2](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32s2/api-reference/storage/sdmmc.html)
+
+### SDMMC Host is not SDIO Slave
+
+Worth being precise, because the datasheets list both. The C6 *does* have an
+**SDIO Slave** controller — that lets an external host talk to the C6 as a
+device. It does not let the C6 act as an SD card host. Different peripheral,
+opposite direction.
+
+```
+ESP32 / ESP32-S3              C3 / C6 / H2 / S2
+      │                              │
+  SDMMC HOST                        SPI
+      │                              │
+CLK CMD D0 D1 D2 D3          SCLK MOSI MISO CS
+      │                              │
+      ▼                              ▼
+   SD card                        SD card
+ native 4-bit mode              SPI mode
+```
+
+### eMMC will not work on these chips
+
+A consequence worth knowing before you design a board around it:
+
+| | Native SDMMC | SPI |
+|---|---|---|
+| SD card | ✅ | ✅ |
+| eMMC | ✅ | ❌ |
+
+eMMC has no SPI mode at all. So on the C3, C6, H2 and S2 you can use ordinary
+microSD cards through this component, but eMMC is simply not reachable — no
+component can fix that. If you need eMMC, you need an ESP32 or S3.
 
 ## Status
 
