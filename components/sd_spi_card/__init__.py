@@ -36,7 +36,7 @@ from esphome.const import (
     UNIT_BYTES,
 )
 
-CODEOWNERS = ["@you"]
+CODEOWNERS = ["@vinodhalaharvi"]
 DEPENDENCIES = ["esp32"]
 AUTO_LOAD = ["sensor"]
 
@@ -54,10 +54,19 @@ CONF_FORMAT_IF_MOUNT_FAILED = "format_if_mount_failed"
 CONF_MAX_FILES = "max_files"
 CONF_FREQUENCY_KHZ = "frequency_khz"
 CONF_QUEUE_DEPTH = "queue_depth"
+CONF_SPI_HOST = "spi_host"
 CONF_TOTAL_SPACE = "total_space"
 CONF_USED_SPACE = "used_space"
 CONF_FREE_SPACE = "free_space"
 CONF_DATA = "data"
+
+# Which hardware SPI peripheral to use. SPI2 exists on every ESP32 variant;
+# SPI3 only on the original ESP32, S2 and S3. Expose it so this component can
+# coexist with ESPHome's own `spi:` component on a different host.
+SPI_HOSTS = {
+    "SPI2_HOST": 1,
+    "SPI3_HOST": 2,
+}
 
 _SPACE_SENSOR = sensor.sensor_schema(
     unit_of_measurement=UNIT_BYTES,
@@ -83,6 +92,7 @@ CONFIG_SCHEMA = cv.Schema(
             min=400, max=20000
         ),
         cv.Optional(CONF_QUEUE_DEPTH, default=16): cv.int_range(min=4, max=64),
+        cv.Optional(CONF_SPI_HOST, default="SPI2_HOST"): cv.enum(SPI_HOSTS, upper=True),
         cv.Optional(CONF_TOTAL_SPACE): _SPACE_SENSOR,
         cv.Optional(CONF_USED_SPACE): _SPACE_SENSOR,
         cv.Optional(CONF_FREE_SPACE): _SPACE_SENSOR,
@@ -103,6 +113,7 @@ async def to_code(config):
     cg.add(var.set_max_files(config[CONF_MAX_FILES]))
     cg.add(var.set_frequency_khz(config[CONF_FREQUENCY_KHZ]))
     cg.add(var.set_queue_depth(config[CONF_QUEUE_DEPTH]))
+    cg.add(var.set_spi_host(config[CONF_SPI_HOST]))
 
     for key, setter in (
         (CONF_TOTAL_SPACE, var.set_total_space_sensor),

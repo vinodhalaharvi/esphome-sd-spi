@@ -1,0 +1,96 @@
+# CI build test for the c3. Exercises every config option and every action,
+# so a schema or API change anywhere shows up as a red build.
+#
+# No wifi:, no secrets — CI has neither, and the component needs neither.
+
+esphome:
+  name: sdtest-c3
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+    advanced:
+      include_builtin_idf_components: ["fatfs"]
+      disable_vfs_support_termios: false
+      disable_vfs_support_select: false
+      disable_vfs_support_dir: false
+    sdkconfig_options:
+      CONFIG_FATFS_LFN_HEAP: "y"
+      CONFIG_FATFS_MAX_LFN: "255"
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+logger:
+  level: DEBUG
+
+sd_spi_card:
+  id: sd
+  clk_pin: GPIO4
+  mosi_pin: GPIO6
+  miso_pin: GPIO5
+  cs_pin: GPIO7
+  mount_point: "/sdcard"
+  format_if_mount_failed: false
+  max_files: 5
+  frequency_khz: 10000
+  queue_depth: 16
+  spi_host: SPI2_HOST
+  total_space:
+    name: "SD Total Space"
+  used_space:
+    name: "SD Used Space"
+  free_space:
+    name: "SD Free Space"
+
+sensor:
+  - platform: template
+    name: "SD Dropped Writes"
+    lambda: 'return id(sd)->get_dropped_writes();'
+    update_interval: 30s
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "Log File Size"
+    lambda: 'return id(sd)->file_size("log.csv");'
+    update_interval: 60s
+    accuracy_decimals: 0
+
+binary_sensor:
+  - platform: template
+    name: "SD Mounted"
+    lambda: 'return id(sd)->is_mounted();'
+
+interval:
+  - interval: 10s
+    then:
+      - sd_spi_card.append_file:
+          id: sd
+          path: "log.csv"
+          data: !lambda 'return "tick," + to_string(millis()) + "\n";'
+
+button:
+  - platform: template
+    name: "Write"
+    on_press:
+      - sd_spi_card.write_file:
+          id: sd
+          path: "test.txt"
+          data: "hello\n"
+
+  - platform: template
+    name: "Delete"
+    on_press:
+      - sd_spi_card.delete_file:
+          id: sd
+          path: "test.txt"
+
+  - platform: template
+    name: "Unmount"
+    on_press:
+      - sd_spi_card.unmount:
+          id: sd

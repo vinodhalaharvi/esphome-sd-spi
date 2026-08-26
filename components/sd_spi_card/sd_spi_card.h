@@ -16,6 +16,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 namespace esphome {
@@ -52,6 +53,8 @@ class SDSPICard : public Component {
   void set_max_files(uint8_t n) { this->max_files_ = n; }
   void set_frequency_khz(uint32_t khz) { this->frequency_khz_ = khz; }
   void set_queue_depth(uint8_t d) { this->queue_depth_ = d; }
+  // 1 = SPI2_HOST, 2 = SPI3_HOST. Matches the SPI_HOSTS map in __init__.py.
+  void set_spi_host(uint8_t h) { this->spi_host_ = (spi_host_device_t) h; }
 
   void set_total_space_sensor(sensor::Sensor *s) { this->total_space_sensor_ = s; }
   void set_used_space_sensor(sensor::Sensor *s) { this->used_space_sensor_ = s; }
@@ -83,6 +86,16 @@ class SDSPICard : public Component {
 
   static void writer_task_trampoline(void *param);
 
+  // Every card access must hold this. The writer task and the main loop can
+  // otherwise touch FATFS concurrently, and ESP-IDF's SDMMC protocol layer
+  // does no locking of its own.
+  //
+  // IMPORTANT: callers on the main loop pass timeout_ms = 0 and skip their
+  // work if the lock is busy. Blocking loop() on a slow card is exactly what
+  // the writer task exists to avoid.
+  bool lock_(uint32_t timeout_ms);
+  void unlock_();
+
   uint8_t clk_pin_{0}, mosi_pin_{0}, miso_pin_{0}, cs_pin_{0};
   std::string mount_point_{"/sdcard"};
   bool format_if_mount_failed_{false};
@@ -98,6 +111,7 @@ class SDSPICard : public Component {
   spi_host_device_t spi_host_{SPI2_HOST};
 
   QueueHandle_t queue_{nullptr};
+  SemaphoreHandle_t mutex_{nullptr};
   TaskHandle_t writer_task_{nullptr};
 
   sensor::Sensor *total_space_sensor_{nullptr};
