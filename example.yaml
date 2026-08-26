@@ -1,0 +1,179 @@
+# =============================================================================
+# c6-sdlog.yaml — datalogger on the ESP32-C6 using the sd_spi_card component
+#
+# WIRING (SD adapter -> C6 DevKitC-1)
+#   VCC  -> 5V   if your adapter has a regulator + level shifter (the larger
+#                blue boards). 3V3 if it is a bare 6-pin adapter.
+#   GND  -> GND
+#   SCK  -> GPIO19
+#   MOSI -> GPIO18
+#   MISO -> GPIO20
+#   CS   -> GPIO21
+#
+# The C6 has no SDMMC controller, so SPI is the only option. Keep jumper
+# wires short — long wires will not survive 10 MHz.
+# =============================================================================
+
+esphome:
+  name: c6-sdlog
+  friendly_name: C6 SD Logger
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  framework:
+    type: esp-idf
+    advanced:
+      # FATFS is excluded from ESPHome builds by default to save compile time.
+      include_builtin_idf_components: ["fatfs"]
+      # ESPHome disables parts of VFS to save flash. File I/O needs them back.
+      disable_vfs_support_termios: false
+      disable_vfs_support_select: false
+      disable_vfs_support_dir: false
+    sdkconfig_options:
+      # Long filenames, allocated on the heap rather than the stack
+      CONFIG_FATFS_LFN_HEAP: "y"
+      CONFIG_FATFS_MAX_LFN: "255"
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/vinodhalaharvi/esphome-sd-spi
+    components: [sd_spi_card]
+
+logger:
+  level: DEBUG
+  logs:
+    sd_spi_card: DEBUG
+    # Raise to VERY_VERBOSE to see every individual write land:
+    #   sd_spi_card: VERY_VERBOSE
+    # but also set the global level to VERY_VERBOSE, and expect a real
+    # performance hit while it is on.
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "C6-SDLog-Fallback"
+    password: "12345678"
+
+captive_portal:
+api:
+ota:
+  - platform: esphome
+
+web_server:
+  port: 80
+
+time:
+  - platform: sntp
+    id: sntp_time
+
+# -----------------------------------------------------------------------------
+# The SD card
+# -----------------------------------------------------------------------------
+sd_spi_card:
+  id: sd
+  clk_pin: GPIO19
+  mosi_pin: GPIO18
+  miso_pin: GPIO20
+  cs_pin: GPIO21
+  mount_point: "/sdcard"
+  format_if_mount_failed: false     # set true ONCE to format a blank card
+  frequency_khz: 10000              # drop to 4000 if the card is flaky
+  queue_depth: 16
+  total_space:
+    name: "SD Total Space"
+  used_space:
+    name: "SD Used Space"
+  free_space:
+    name: "SD Free Space"
+
+# -----------------------------------------------------------------------------
+# Something to log
+# -----------------------------------------------------------------------------
+sensor:
+  - platform: internal_temperature
+    id: chip_temp
+    name: "Chip Temperature"
+    update_interval: 10s
+
+  - platform: wifi_signal
+    id: wifi_rssi
+    name: "WiFi Signal"
+    update_interval: 10s
+
+  - platform: template
+    name: "SD Dropped Writes"
+    lambda: 'return id(sd)->get_dropped_writes();'
+    update_interval: 30s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: "SD Mounted"
+    lambda: 'return id(sd)->is_mounted();'
+    entity_category: diagnostic
+
+# Write one CSV row every 10 seconds. This call only enqueues — it returns
+# immediately and the actual card write happens on the background task.
+interval:
+  - interval: 10s
+    then:
+      - sd_spi_card.append_file:
+          id: sd
+          path: !lambda |-
+            // One file per day: /sdcard/2026-08-26.csv
+            auto t = id(sntp_time).now();
+            if (!t.is_valid()) return std::string("boot.csv");
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%04d-%02d-%02d.csv", t.year, t.month, t.day_of_month);
+            return std::string(buf);
+          data: !lambda |-
+            // Guard against NaN. ESPHome uses NaN for "no state yet", and a
+            // literal "nan" in a CSV breaks pandas and most spreadsheets.
+            // An empty field reads as missing, which is what we want.
+            auto t = id(sntp_time).now();
+            char temp[16] = "";
+            char rssi[16] = "";
+            if (!std::isnan(id(chip_temp).state))
+              snprintf(temp, sizeof(temp), "%.2f", id(chip_temp).state);
+            if (!std::isnan(id(wifi_rssi).state))
+              snprintf(rssi, sizeof(rssi), "%.0f", id(wifi_rssi).state);
+            char buf[128];
+            snprintf(buf, sizeof(buf), "%s,%s,%s\n",
+                     t.is_valid() ? t.strftime("%Y-%m-%dT%H:%M:%S").c_str() : "",
+                     temp, rssi);
+            return std::string(buf);
+
+button:
+  - platform: template
+    name: "Write Test File"
+    on_press:
+      - sd_spi_card.write_file:
+          id: sd
+          path: "test.txt"
+          data: "hello from the C6\n"
+
+  - platform: template
+    name: "Unmount SD Card"
+    on_press:
+      - sd_spi_card.unmount:
+          id: sd
+
+  - platform: template
+    name: "Delete Test File"
+    on_press:
+      - sd_spi_card.delete_file:
+          id: sd
+          path: "test.txt"
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: onboard_led
+    name: "Onboard LED"
+    pin: GPIO8
+    num_leds: 1
+    chipset: ws2812
+    channel_colors: GRB
