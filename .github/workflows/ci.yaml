@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # ESPHome ships monthly and has broken external component APIs before.
+  # A weekly run catches that before a user does.
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  validate:
+    name: Validate config (${{ matrix.chip }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: [c6, c3, s3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ESPHome
+        run: pip install esphome
+
+      - name: Report version
+        run: esphome version
+
+      - name: Validate
+        run: esphome config tests/test-${{ matrix.chip }}.yaml
+
+  compile:
+    name: Compile firmware (C6)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The ESP-IDF toolchain is large and slow to fetch. Cache it.
+      - name: Cache PlatformIO and ESPHome
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/esphome
+          key: ${{ runner.os }}-esphome-${{ hashFiles('tests/test-c6.yaml') }}
+          restore-keys: ${{ runner.os }}-esphome-
+
+      - name: Install ESPHome
+        run: pip install esphome
+
+      - name: Compile
+        run: esphome compile tests/test-c6.yaml
