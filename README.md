@@ -124,7 +124,8 @@ sd_spi_card:
 | `frequency_khz` | `10000` | Max 20000. Card *init* always runs at 400 kHz regardless. |
 | `queue_depth` | `16` | Pending writes before new ones are dropped |
 | `spi_host` | `SPI2_HOST` | `SPI2_HOST` or `SPI3_HOST`. SPI3 only exists on the ESP32, S2 and S3. Use this to avoid colliding with ESPHome's own `spi:` component. |
-| `total_space` / `used_space` / `free_space` | — | Optional sensors, updated every 60 s |
+| `update_interval` | `60s` | How often `total_space`/`used_space`/`free_space` are refreshed. They share this one poll cycle rather than each being its own `PollingComponent`. |
+| `total_space` / `used_space` / `free_space` | — | Optional sensors |
 
 ### Actions
 
@@ -188,7 +189,7 @@ takes a mutex, with deliberately different timeouts:
 |---|---|---|
 | `sd_writer` task | 5 s | Drops the write, increments the counter |
 | `file_size()` | 1 s | Returns 0 and logs a warning |
-| space sensors (main loop) | **0** | Skips silently, retries in 60 s |
+| space sensors (main loop) | **0** | Skips silently, retries next `update_interval` |
 
 The zero timeout on the space sensors is the important one: they run in
 `loop()`, and blocking `loop()` on a slow card is exactly what the writer task

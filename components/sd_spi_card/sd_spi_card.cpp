@@ -56,7 +56,7 @@ void SDSPICard::loop() {
   // The main loop does nothing expensive. All card access is on the task.
   // Space figures are cheap-ish but still touch the filesystem, so throttle.
   const uint32_t now = millis();
-  if (this->mounted_ && now - this->last_space_update_ > 60000) {
+  if (this->mounted_ && now - this->last_space_update_ > this->update_interval_ms_) {
     this->last_space_update_ = now;
     this->update_space_();
   }

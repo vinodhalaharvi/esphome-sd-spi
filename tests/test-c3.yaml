@@ -40,6 +40,7 @@ sd_spi_card:
   frequency_khz: 10000
   queue_depth: 16
   spi_host: SPI2_HOST
+  update_interval: 30s
   total_space:
     name: "SD Total Space"
   used_space:
