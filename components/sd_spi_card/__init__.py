@@ -138,7 +138,7 @@ _FILE_ACTION_SCHEMA = cv.Schema(
 
 
 @automation.register_action(
-    "sd_spi_card.append_file", AppendFileAction, _FILE_ACTION_SCHEMA
+    "sd_spi_card.append_file", AppendFileAction, _FILE_ACTION_SCHEMA, synchronous=True
 )
 async def append_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -149,7 +149,7 @@ async def append_file_to_code(config, action_id, template_arg, args):
 
 
 @automation.register_action(
-    "sd_spi_card.write_file", WriteFileAction, _FILE_ACTION_SCHEMA
+    "sd_spi_card.write_file", WriteFileAction, _FILE_ACTION_SCHEMA, synchronous=True
 )
 async def write_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -168,6 +168,7 @@ async def write_file_to_code(config, action_id, template_arg, args):
             cv.Required(CONF_PATH): cv.templatable(cv.string),
         }
     ),
+    synchronous=True,
 )
 async def delete_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -180,6 +181,7 @@ async def delete_file_to_code(config, action_id, template_arg, args):
     "sd_spi_card.unmount",
     UnmountAction,
     cv.Schema({cv.GenerateID(): cv.use_id(SDSPICard)}),
+    synchronous=True,
 )
 async def unmount_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
