@@ -30,6 +30,7 @@ from esphome.const import (
     CONF_MISO_PIN,
     CONF_MOSI_PIN,
     CONF_PATH,
+    CONF_UPDATE_INTERVAL,
     DEVICE_CLASS_DATA_SIZE,
     ENTITY_CATEGORY_DIAGNOSTIC,
     STATE_CLASS_MEASUREMENT,
@@ -93,6 +94,10 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_QUEUE_DEPTH, default=16): cv.int_range(min=4, max=64),
         cv.Optional(CONF_SPI_HOST, default="SPI2_HOST"): cv.enum(SPI_HOSTS, upper=True),
+        # total/used/free space all come from the same poll cycle, driven by
+        # the hub rather than each sensor being its own PollingComponent, so
+        # this lives on the hub instead of on the individual sensors.
+        cv.Optional(CONF_UPDATE_INTERVAL, default="60s"): cv.update_interval,
         cv.Optional(CONF_TOTAL_SPACE): _SPACE_SENSOR,
         cv.Optional(CONF_USED_SPACE): _SPACE_SENSOR,
         cv.Optional(CONF_FREE_SPACE): _SPACE_SENSOR,
@@ -114,6 +119,7 @@ async def to_code(config):
     cg.add(var.set_frequency_khz(config[CONF_FREQUENCY_KHZ]))
     cg.add(var.set_queue_depth(config[CONF_QUEUE_DEPTH]))
     cg.add(var.set_spi_host(config[CONF_SPI_HOST]))
+    cg.add(var.set_update_interval(config[CONF_UPDATE_INTERVAL].total_milliseconds))
 
     for key, setter in (
         (CONF_TOTAL_SPACE, var.set_total_space_sensor),
@@ -138,7 +144,7 @@ _FILE_ACTION_SCHEMA = cv.Schema(
 
 
 @automation.register_action(
-    "sd_spi_card.append_file", AppendFileAction, _FILE_ACTION_SCHEMA
+    "sd_spi_card.append_file", AppendFileAction, _FILE_ACTION_SCHEMA, synchronous=True
 )
 async def append_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -149,7 +155,7 @@ async def append_file_to_code(config, action_id, template_arg, args):
 
 
 @automation.register_action(
-    "sd_spi_card.write_file", WriteFileAction, _FILE_ACTION_SCHEMA
+    "sd_spi_card.write_file", WriteFileAction, _FILE_ACTION_SCHEMA, synchronous=True
 )
 async def write_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -168,6 +174,7 @@ async def write_file_to_code(config, action_id, template_arg, args):
             cv.Required(CONF_PATH): cv.templatable(cv.string),
         }
     ),
+    synchronous=True,
 )
 async def delete_file_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)
@@ -180,6 +187,7 @@ async def delete_file_to_code(config, action_id, template_arg, args):
     "sd_spi_card.unmount",
     UnmountAction,
     cv.Schema({cv.GenerateID(): cv.use_id(SDSPICard)}),
+    synchronous=True,
 )
 async def unmount_to_code(config, action_id, template_arg, args):
     var = cg.new_Pvariable(action_id, template_arg)

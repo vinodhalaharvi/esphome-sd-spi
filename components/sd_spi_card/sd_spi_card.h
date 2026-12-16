@@ -53,6 +53,7 @@ class SDSPICard : public Component {
   void set_max_files(uint8_t n) { this->max_files_ = n; }
   void set_frequency_khz(uint32_t khz) { this->frequency_khz_ = khz; }
   void set_queue_depth(uint8_t d) { this->queue_depth_ = d; }
+  void set_update_interval(uint32_t ms) { this->update_interval_ms_ = ms; }
   // 1 = SPI2_HOST, 2 = SPI3_HOST. Matches the SPI_HOSTS map in __init__.py.
   void set_spi_host(uint8_t h) { this->spi_host_ = (spi_host_device_t) h; }
 
@@ -102,6 +103,7 @@ class SDSPICard : public Component {
   uint8_t max_files_{5};
   uint32_t frequency_khz_{10000};
   uint8_t queue_depth_{16};
+  uint32_t update_interval_ms_{60000};
 
   bool mounted_{false};
   uint32_t dropped_{0};

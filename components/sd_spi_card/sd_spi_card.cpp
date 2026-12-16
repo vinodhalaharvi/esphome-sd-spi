@@ -56,7 +56,7 @@ void SDSPICard::loop() {
   // The main loop does nothing expensive. All card access is on the task.
   // Space figures are cheap-ish but still touch the filesystem, so throttle.
   const uint32_t now = millis();
-  if (this->mounted_ && now - this->last_space_update_ > 60000) {
+  if (this->mounted_ && now - this->last_space_update_ > this->update_interval_ms_) {
     this->last_space_update_ = now;
     this->update_space_();
   }
@@ -69,7 +69,7 @@ void SDSPICard::dump_config() {
   ESP_LOGCONFIG(TAG, "  MISO Pin: GPIO%u", this->miso_pin_);
   ESP_LOGCONFIG(TAG, "  CS Pin: GPIO%u", this->cs_pin_);
   ESP_LOGCONFIG(TAG, "  Mount point: %s", this->mount_point_.c_str());
-  ESP_LOGCONFIG(TAG, "  Frequency: %u kHz", this->frequency_khz_);
+  ESP_LOGCONFIG(TAG, "  Frequency: %u kHz", (unsigned) this->frequency_khz_);
   ESP_LOGCONFIG(TAG, "  Queue depth: %u", this->queue_depth_);
   ESP_LOGCONFIG(TAG, "  SPI host: SPI%d_HOST", (int) this->spi_host_ + 1);
   ESP_LOGCONFIG(TAG, "  Mounted: %s", YESNO(this->mounted_));
@@ -170,7 +170,7 @@ bool SDSPICard::enqueue_(const std::string &path, const std::string &data, Write
   // keep up, and dropping is better than stalling the main loop.
   if (xQueueSend(this->queue_, &req, 0) != pdTRUE) {
     this->dropped_++;
-    ESP_LOGW(TAG, "Write queue full, dropped (total dropped: %u)", this->dropped_);
+    ESP_LOGW(TAG, "Write queue full, dropped (total dropped: %u)", (unsigned) this->dropped_);
     return false;
   }
   return true;
